@@ -121,14 +121,18 @@ export class AstarPatternPathFinderJumpCount {
         const insertAtSolvedSegmentIndex = pat.solvedSegments.findIndex(
           (s) => s.jumpsFromA > anchorSegment.jumpsFromA,
         )
+        const splitIndex =
+          insertAtSolvedSegmentIndex === -1
+            ? pat.solvedSegments.length
+            : insertAtSolvedSegmentIndex
 
         const segmentsAdded =
           newSolvedSegments.length + newUnsolvedSegments.length
 
         const solvedSegments = [
-          ...pat.solvedSegments.slice(0, insertAtSolvedSegmentIndex),
+          ...pat.solvedSegments.slice(0, splitIndex),
           ...newSolvedSegments,
-          ...pat.solvedSegments.slice(insertAtSolvedSegmentIndex).map((s) => ({
+          ...pat.solvedSegments.slice(splitIndex).map((s) => ({
             ...s,
             jumpsFromA: s.jumpsFromA + segmentsAdded - 1,
           })),
