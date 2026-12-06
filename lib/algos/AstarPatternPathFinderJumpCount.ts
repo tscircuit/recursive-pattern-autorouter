@@ -4,9 +4,17 @@ import {
   type PatternDefinition,
 } from "lib/patterns"
 import { projectPattern } from "lib/patterns/projectPattern"
+import {
+  defaultScalePatternBuckets,
+  getPatternsForScale,
+  type ScalePatternBucket,
+} from "lib/patterns/scalePatterns"
 import type { PointWithLayer2 } from "lib/types/SimpleRouteJson"
-import { hasJSDocParameterTags } from "typescript"
-import { doesIntersect } from "./doesIntersect"
+import {
+  filterPatternsForObstacle,
+  findObstacleIntersection,
+  type ObstacleIntersection,
+} from "./doesIntersect"
 import type { ProcessedObstacle } from "./preprocessObstacles"
 import { distance } from "./distance"
 
@@ -17,6 +25,7 @@ export interface Segment {
   depth: number
   jumpsFromA: number
   hasCollision: boolean
+  obstacleIntersection?: ObstacleIntersection | null
 }
 
 export interface ProjectedPattern {
@@ -59,6 +68,11 @@ export class AstarPatternPathFinderJumpCount {
 
   GREEDY_MULTIPLER = 1.1
 
+  filterPatternsByObstacleSize = true
+  deadEndMultiplier = 2
+  useScaleVariantPatterns = false
+  scalePatternBuckets: ScalePatternBucket[] = defaultScalePatternBuckets
+
   /**
    * Find all patterns that can be reached from the current pattern, excluding
    * segments that don't have collisions
@@ -73,7 +87,31 @@ export class AstarPatternPathFinderJumpCount {
       parentSegmentIndex++
     ) {
       const anchorSegment = pat.unsolvedSegments[parentSegmentIndex]
-      for (const patternDefinition of this.patternDefinitions) {
+      const basePatterns = this.useScaleVariantPatterns
+        ? getPatternsForScale(anchorSegment.distance, this.scalePatternBuckets)
+        : this.patternDefinitions
+
+      const intersection =
+        anchorSegment.obstacleIntersection !== undefined
+          ? anchorSegment.obstacleIntersection
+          : findObstacleIntersection(
+              anchorSegment.A,
+              anchorSegment.B,
+              this.processedObstacles,
+              this.obstacleMask,
+            )
+
+      const candidatePatterns =
+        this.filterPatternsByObstacleSize && intersection
+          ? filterPatternsForObstacle(
+              basePatterns,
+              anchorSegment.distance,
+              intersection,
+              { deadEndMultiplier: this.deadEndMultiplier },
+            )
+          : basePatterns
+
+      for (const patternDefinition of candidatePatterns) {
         const projectedPoints = projectPattern(
           anchorSegment.A,
           anchorSegment.B,
@@ -95,17 +133,19 @@ export class AstarPatternPathFinderJumpCount {
 
           const jumpsFromA = anchorSegment.jumpsFromA + i
 
-          const hasCollision = doesIntersect(
+          const obstacleIntersection = findObstacleIntersection(
             newA,
             newB,
             this.processedObstacles,
             this.obstacleMask,
           )
+          const hasCollision = obstacleIntersection !== null
 
           const newSegment: Segment = {
             A: newA,
             B: newB,
             hasCollision,
+            obstacleIntersection,
             jumpsFromA,
             distance: distance(newA, newB),
             depth: anchorSegment.depth + 1,

@@ -4,9 +4,17 @@ import {
   type PatternDefinition,
 } from "lib/patterns"
 import { projectPattern } from "lib/patterns/projectPattern"
+import {
+  defaultScalePatternBuckets,
+  getPatternsForScale,
+  type ScalePatternBucket,
+} from "lib/patterns/scalePatterns"
 import type { PointWithLayer, PointWithLayer2 } from "lib/types/SimpleRouteJson"
-import { hasJSDocParameterTags } from "typescript"
-import { doesIntersect } from "./doesIntersect"
+import {
+  filterPatternsForObstacle,
+  findObstacleIntersection,
+  type ObstacleIntersection,
+} from "./doesIntersect"
 import type { ProcessedObstacle } from "./preprocessObstacles"
 import { distance } from "./distance"
 
@@ -16,6 +24,7 @@ export interface Segment {
   distance: number
   depth: number
   hasCollision: boolean
+  obstacleIntersection?: ObstacleIntersection | null
 }
 
 export interface ProjectedPattern {
@@ -60,6 +69,11 @@ export class AstarPatternPathFinder {
 
   GREEDY_MULTIPLER = 1.2
 
+  filterPatternsByObstacleSize = true
+  deadEndMultiplier = 2
+  useScaleVariantPatterns = false
+  scalePatternBuckets: ScalePatternBucket[] = defaultScalePatternBuckets
+
   /**
    * Find all patterns that can be reached from the current pattern, excluding
    * segments that don't have collisions
@@ -78,7 +92,32 @@ export class AstarPatternPathFinder {
         ...pat.unsolvedSegments.slice(0, parentSegmentIndex),
         ...pat.unsolvedSegments.slice(parentSegmentIndex + 1),
       ]
-      for (const patternDefinition of this.patternDefinitions) {
+
+      const basePatterns = this.useScaleVariantPatterns
+        ? getPatternsForScale(anchorSegment.distance, this.scalePatternBuckets)
+        : this.patternDefinitions
+
+      const intersection =
+        anchorSegment.obstacleIntersection !== undefined
+          ? anchorSegment.obstacleIntersection
+          : findObstacleIntersection(
+              anchorSegment.A,
+              anchorSegment.B,
+              this.processedObstacles,
+              this.obstacleMask,
+            )
+
+      const candidatePatterns =
+        this.filterPatternsByObstacleSize && intersection
+          ? filterPatternsForObstacle(
+              basePatterns,
+              anchorSegment.distance,
+              intersection,
+              { deadEndMultiplier: this.deadEndMultiplier },
+            )
+          : basePatterns
+
+      for (const patternDefinition of candidatePatterns) {
         const projectedPoints = projectPattern(
           anchorSegment.A,
           anchorSegment.B,
@@ -98,17 +137,19 @@ export class AstarPatternPathFinder {
           const newA = projectedPoints[i]
           const newB = projectedPoints[i + 1]
 
-          const hasCollision = doesIntersect(
+          const obstacleIntersection = findObstacleIntersection(
             newA,
             newB,
             this.processedObstacles,
             this.obstacleMask,
           )
+          const hasCollision = obstacleIntersection !== null
 
           const newSegment: Segment = {
             A: newA,
             B: newB,
             hasCollision,
+            obstacleIntersection,
             distance: distance(newA, newB),
             depth: anchorSegment.depth + 1,
           }
@@ -179,22 +220,32 @@ export class AstarPatternPathFinder {
     A?: PointWithLayer | PointWithLayer2
     B?: PointWithLayer | PointWithLayer2
   }) {
-    this.goalStraightLineDistance = distance(A, B)
+    const startPoint: PointWithLayer2 = { ...A!, l: 0 }
+    const endPoint: PointWithLayer2 = { ...B!, l: 0 }
+    this.goalStraightLineDistance = distance(startPoint, endPoint)
+
+    const initialIntersection = findObstacleIntersection(
+      startPoint,
+      endPoint,
+      this.processedObstacles,
+      this.obstacleMask,
+    )
+
+    const initialSegment: Segment = {
+      A: startPoint,
+      B: endPoint,
+      hasCollision: initialIntersection !== null,
+      obstacleIntersection: initialIntersection,
+      depth: 0,
+      distance: this.goalStraightLineDistance,
+    }
 
     this.openSet.push({
       parentProjectedPattern: null,
       parentSegmentIndex: -1,
 
-      unsolvedSegments: [
-        {
-          A: { ...A!, l: 0 },
-          B: { ...B!, l: 0 },
-          hasCollision: true,
-          depth: 0,
-          distance: distance(A!, B!),
-        },
-      ],
-      solvedSegments: [],
+      unsolvedSegments: initialIntersection ? [initialSegment] : [],
+      solvedSegments: initialIntersection ? [] : [initialSegment],
       patternDefinitionsUsed: {},
       g: 0,
       h: 0,
