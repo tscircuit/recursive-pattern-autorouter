@@ -1,7 +1,6 @@
 import { singleLayerPatternSet, type PatternDefinition } from "lib/patterns"
 import { projectPattern } from "lib/patterns/projectPattern"
 import type { PointWithLayer2 } from "lib/types/SimpleRouteJson"
-import { hasJSDocParameterTags } from "typescript"
 import { doesIntersect } from "./doesIntersect"
 import type { ProcessedObstacle } from "./preprocessObstacles"
 
@@ -35,7 +34,7 @@ export interface ProjectedPattern {
 
 export class GeneralizedAstar {
   openSet: ProjectedPattern[] = []
-  iterations: number = -1
+  iterations: number = 0
 
   patternDefinitions: PatternDefinition[] = singleLayerPatternSet
 
@@ -59,7 +58,7 @@ export class GeneralizedAstar {
       parentSegmentIndex++
     ) {
       const segment = pat.segments[parentSegmentIndex]
-      if (segment.hasCollision) continue
+      if (!segment.hasCollision) continue
       for (const patternDefinition of this.patternDefinitions) {
         const projectedPoints = projectPattern(
           segment.A,
@@ -67,33 +66,35 @@ export class GeneralizedAstar {
           patternDefinition,
         )
 
-        for (let i = 0; i < projectedPoints.length; i++) {
+        if (projectedPoints.length < 2) continue
+
+        const segments: Segment[] = []
+        for (let i = 0; i < projectedPoints.length - 1; i++) {
           const newA = projectedPoints[i]
           const newB = projectedPoints[i + 1]
-
-          const newPattern: ProjectedPattern = {
-            parentProjectedPattern: pat,
-            parentSegmentIndex,
-            segments: [
-              {
-                A: newA,
-                B: newB,
-                hasCollision: doesIntersect(
-                  newA,
-                  newB,
-                  this.processedObstacles,
-                  this.obstacleMask,
-                ),
-              },
-            ],
-          }
-
-          newPattern.g = this.computeG(newPattern)
-          newPattern.h = this.computeH(newPattern)
-          newPattern.f = newPattern.g! + newPattern.h!
-
-          newPatterns.push(newPattern)
+          segments.push({
+            A: newA,
+            B: newB,
+            hasCollision: doesIntersect(
+              newA,
+              newB,
+              this.processedObstacles,
+              this.obstacleMask,
+            ),
+          })
         }
+
+        const newPattern: ProjectedPattern = {
+          parentProjectedPattern: pat,
+          parentSegmentIndex,
+          segments,
+        }
+
+        newPattern.g = this.computeG(newPattern)
+        newPattern.h = this.computeH(newPattern)
+        newPattern.f = newPattern.g! + newPattern.h!
+
+        newPatterns.push(newPattern)
       }
     }
 

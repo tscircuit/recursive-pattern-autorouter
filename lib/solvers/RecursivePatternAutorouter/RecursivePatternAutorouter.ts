@@ -14,21 +14,30 @@ export class RecursivePatternAutorouter {
     const connections = this.simpleRouteJson.connections
 
     for (const connection of connections) {
-      const startPoint = connection.pointsToConnect[0]!
-      const endPoint = connection.pointsToConnect[1]!
+      if (
+        !Array.isArray(connection.pointsToConnect) ||
+        connection.pointsToConnect.length < 2
+      ) {
+        continue
+      }
 
-      const trace = solveForTrace({
-        startPoint,
-        endPoint,
-        processedObstacles,
-        existingTraces: traces,
-        connectionName: connection.name,
-        patterns: singleLayerPatternSet,
-      })
+      for (let i = 0; i < connection.pointsToConnect.length - 1; i++) {
+        const startPoint = connection.pointsToConnect[i]!
+        const endPoint = connection.pointsToConnect[i + 1]!
 
-      if (!trace) continue
+        const trace = solveForTrace({
+          startPoint,
+          endPoint,
+          processedObstacles,
+          existingTraces: traces,
+          connectionName: connection.name,
+          patterns: singleLayerPatternSet,
+        })
 
-      traces.push(trace)
+        if (!trace) continue
+
+        traces.push(trace)
+      }
     }
 
     return traces

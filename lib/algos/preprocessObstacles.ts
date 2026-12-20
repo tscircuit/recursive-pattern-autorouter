@@ -20,17 +20,23 @@ export interface ProcessedObstacle {
 export const processObstacles = (
   obstacles: Obstacle[],
 ): ProcessedObstacle[] => {
-  return obstacles.map((obs) => ({
-    center: { x: obs.center.x, y: obs.center.y },
-    width: obs.width,
-    height: obs.height,
-    // Precompute half dimensions and bounds
-    halfWidth: obs.width / 2,
-    halfHeight: obs.height / 2,
-    left: obs.center.x - obs.width / 2,
-    right: obs.center.x + obs.width / 2,
-    top: obs.center.y - obs.height / 2,
-    bottom: obs.center.y + obs.height / 2,
-    connectedTo: obs.connectedTo,
-  }))
+  return obstacles.map((obs) => {
+    const width = Math.abs(obs.width)
+    const height = Math.abs(obs.height)
+    const halfWidth = width / 2
+    const halfHeight = height / 2
+    return {
+      center: { x: obs.center.x, y: obs.center.y },
+      width,
+      height,
+      // Precompute half dimensions and bounds
+      halfWidth,
+      halfHeight,
+      left: obs.center.x - halfWidth,
+      right: obs.center.x + halfWidth,
+      top: obs.center.y - halfHeight,
+      bottom: obs.center.y + halfHeight,
+      connectedTo: Array.isArray(obs.connectedTo) ? obs.connectedTo : [],
+    }
+  })
 }
